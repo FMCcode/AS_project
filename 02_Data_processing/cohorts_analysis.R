@@ -1,34 +1,64 @@
+
+#### cohort different ####
+
 setwd("workdir")
 library("readxl")
 library(dplyr)
 library(tidyr)
 library(metafor)
 library(compute.es)
+library(openxlsx)
 
 
 processData <- function(fileName,co){
   
-  # read abundance table
-  data_beijing <- read_excel(paste(fileName,".xlsx",sep = ""),sheet = co)
-  aN=unlist(lapply(data_beijing[,1],function(x) trimws(x)))
-  row.names(data_beijing)=aN
+  ## read abundance table
+  data <- read_excel(paste(fileName,".xlsx",sep = ""),sheet = co)
+  aN=unlist(lapply(data[,1],function(x) trimws(x)))
+  data=data[,-1]
+  colnames(data) <- gsub("^X","",colnames(data))
+  row.names(data)=aN
   
-  # read metadata
-  metaData = read_excel("./metadata/AS_cohorts_metaData_new.xlsx")
+  ## read metadata
+  metaData = read_excel("./metadata/AS_cohorts_metaData_v3.xlsx")
+  data = data[,colnames(data) %in% metaData$`Sample ID2`]
   groupMapped=metaData$Group
   names(groupMapped) = metaData$`Sample ID2`
   coMapped = metaData$cohort
   names(coMapped) = metaData$`Sample ID2`
   
+  ## relative abundance
+  if (!grepl("metaphlan",fileName)){
+    for (i in colnames(data)){
+      data[,i]=data[,i]/sum(data[,i])
+    }
+  }else{
+    for (i in colnames(data)){
+      data[,i]=data[,i]/100
+    }
+  }
+  
+  
   resmean = data.frame()
-  temp = data_beijing
+  temp = data
   temp = as.data.frame(t(temp))
+  
 
   # caculate mean value
   temp$group=groupMapped[row.names(temp)]
   temp$study = coMapped[row.names(temp)]
   hc = temp[temp$group=="HC",]
   as = temp[temp$group=="AS",]
+  
+  # print(co)
+  # print(paste("HC :",length(rownames(hc)),sep = ""))
+  # print(paste("AS :",length(rownames(as)),sep = ""))
+  
+  # at least 5% samples
+  temp = temp[,intersect(colnames(hc[,(colSums(hc > 0.00001) / length(row.names(hc))) >=0.05]),colnames(as[,(colSums(as > 0.00001) / length(row.names(as))) >=0.05]))]
+  
+  # print(paste("species :",length(colnames(hc)),sep = ""))
+  
   hcSamples = row.names(temp)[groupMapped[row.names(temp)]=="HC"]
   asSamples = row.names(temp)[groupMapped[row.names(temp)]=="AS"]
   
@@ -42,52 +72,48 @@ processData <- function(fileName,co){
 }
 
 
-co="AS_beijing"
-fileName="AS_mout_cohorts"
-res = data.frame()
 
-prores = processData(fileName,co)
-temp=prores$data
-resmean=prores$resmean
-
-# wilcox
-temp_long = gather(temp, key = "species", value = "abundance",-c(`group`,`study`)) #,`age`,`bmi`,`sex`
-temp_long$study = factor(temp_long$study)
-
-for(i in unique(temp_long$species)){
-  if (length(unique(temp_long[temp_long$species==i,"group"])) == 2){
-    wilres = wilcox.test(abundance~group,temp_long[temp_long$species==i,])
-    pv=wilres$p.value
-    hcmean = mean(temp_long[temp_long$species==i&temp_long$group=="HC","abundance"])
-    asmean = mean(temp_long[temp_long$species==i&temp_long$group=="AS","abundance"])
-    res = rbind(res,data.frame(species=i,HCMean=hcmean,ASMean=asmean,Log2FC=log2(asmean/hcmean),p=pv))
-  }
-}
-temp_long$group = factor(temp_long$group,levels = c("HC","AS"))
-
-# wilcox result of beijing cohort
-res$fdr = p.adjust(res$p,method = "fdr")
-res = res[order(res$fdr),]
-
-
-
-
-## 2.meta-analysis
-  
 cohorts = c("AS_beijing","AS_shanghai","AS_zhejiang")
-fileName="AS_mout_cohorts"
-res=data.frame()
+# fileName="AS_motu_cohorts_hg38"
+# fileName="AS_medusa_abund_newIndex_hg38"
+fileName="AS_metaphlan_cohorts_v2"
 resMean=list()
+wb <- createWorkbook()
 
 for (co in cohorts){
   
+  # data preprocess
   prores = processData(fileName,co)
   temp=prores$data
   resmean=prores$resmean
   resMean[[co]] = resmean
   
+  # wilcox
+  res = data.frame()
+  temp_long = gather(temp, key = "species", value = "abundance",-c(`group`,`study`)) 
+  temp_long$study = factor(temp_long$study)
+  
+  for(i in unique(temp_long$species)){
+    if (length(unique(temp_long[temp_long$species==i,"group"])) == 2){
+      wilres = wilcox.test(abundance~group,temp_long[temp_long$species==i,])
+      pv=wilres$p.value
+      hcmean = mean(temp_long[temp_long$species==i&temp_long$group=="HC","abundance"])
+      asmean = mean(temp_long[temp_long$species==i&temp_long$group=="AS","abundance"])
+      res = rbind(res,data.frame(species=i,HCMean=hcmean,ASMean=asmean,Log2FC=log2(asmean/hcmean),p=pv))
+    }
+  }
+  temp_long$group = factor(temp_long$group,levels = c("HC","AS"))
+  
+  # wilcox result
+  res$fdr = p.adjust(res$p,method = "fdr")
+  res = res[order(res$fdr),]
+  
+  addWorksheet(wb, co)
+  writeData(wb, sheet = co, res,rowNames = F)
+  
 }
 
+## 2.meta-analysis
 # data preparation
 beijing = resMean["AS_beijing"][[1]]
 shanghai = resMean["AS_shanghai"][[1]]
@@ -119,5 +145,12 @@ for (i in commSpecies){
 metaRes$fdr = p.adjust(metaRes$p_val,method = "fdr")
 metaRes = metaRes[order(metaRes$fdr),]
 metaRes = metaRes[,c(colnames(metaRes)[1:(length(colnames(metaRes))-2)],"fdr","log2FC")]
+
+addWorksheet(wb, "All3_metafor")
+writeData(wb, sheet = "All3_metafor", metaRes,rowNames = F)
+
+
+saveWorkbook(wb, "resultfileName", overwrite = TRUE)
+
 
 
