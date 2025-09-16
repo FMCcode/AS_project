@@ -19,7 +19,7 @@ names(groupMapped) = mice$Sample.ID2
 data = data[,colnames(data) %in% mice$Sample.ID2]
 
 
-# wilcox
+
 wilcoxFunc <- function(data,fileName){
   
   wb <- createWorkbook()
