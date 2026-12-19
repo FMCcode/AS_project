@@ -22,5 +22,5 @@ This section contains scripts for differential abundance analysis of human cohor
 This section contains R scripts generating publication-quality visualizations based on the results from sections 01 and 02.
 
 - **`Figure1.ipynb`**: Visualizes metagenomic profiling results from human cohort analyses.
-*   **`Figure3.ipynb`**: Visualizes metagenomic profiling results from murine model analyses.
-*   **`Figure4.ipynb`**: Visualizes functional profiling results from human cohorts.
+*   **`Figure5.ipynb`**: Visualizes metagenomic profiling results from murine model analyses.
+*   **`Figure7.ipynb`**: Visualizes functional profiling results from human cohorts.
